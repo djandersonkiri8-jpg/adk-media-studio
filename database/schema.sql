@@ -92,12 +92,35 @@ CREATE TABLE IF NOT EXISTS social_accounts (
   scopes TEXT,
   token_secret_ref TEXT,
   token_expires_at TEXT,
+  client_business_id TEXT,
+  meta_config_id TEXT,
   last_synced_at TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE(client_id, platform, platform_account_id)
 );
 CREATE INDEX IF NOT EXISTS idx_social_accounts_client ON social_accounts(client_id);
+
+-- OAuth state is single-use and short-lived; only its hash is stored.
+CREATE TABLE IF NOT EXISTS meta_oauth_states (
+  state_hash TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  consumed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_meta_oauth_states_expiry ON meta_oauth_states(expires_at);
+
+-- Meta access tokens are AES-GCM encrypted by the Worker before storage.
+CREATE TABLE IF NOT EXISTS social_account_credentials (
+  social_account_id TEXT PRIMARY KEY REFERENCES social_accounts(id) ON DELETE CASCADE,
+  token_ciphertext TEXT NOT NULL,
+  token_iv TEXT NOT NULL,
+  encryption_version INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS content_items (
   id TEXT PRIMARY KEY,
