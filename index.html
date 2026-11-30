@@ -37,7 +37,7 @@ main{padding:32px;max-width:1300px;width:100%;margin:auto}.top{display:flex;just
   <button data-page="ideas">✳ &nbsp; Banco de ideas</button>
   <button data-page="results">↗ &nbsp; Resultados</button>
  </nav>
- <div class="side-note">Tu espacio de trabajo para planificar, producir y mejorar contenido.<br><br>Los datos se guardan en este navegador.</div>
+ <div class="side-note">ADK Media Studio · Sesión privada<br>Clientes y prospectos sincronizados con Cloudflare D1.<br><button class="btn" id="logoutButton" style="margin-top:12px;width:100%">Cerrar sesión</button></div>
 </aside>
 <main>
  <header class="top"><div><div class="eyebrow">ADK MEDIA · SOCIAL GROWTH</div><h1 id="pageTitle">Centro de operaciones</h1></div><div class="date" id="today"></div></header>
@@ -229,6 +229,10 @@ async function requireSession(){
  catch(error){apiToken='';sessionStorage.removeItem(SESSION_KEY);$('#authGate').style.display='block';$('#appRoot').style.display='none';}
 }
 requireSession();
+$('#logoutButton').onclick=async()=>{
+ try{await apiCall('/api/auth/logout',{method:'POST',body:'{}'});}catch(error){}
+ apiToken='';sessionStorage.removeItem(SESSION_KEY);$('#appRoot').style.display='none';$('#authGate').style.display='block';$('#loginPassword').value='';$('#loginMessage').textContent='Sesión cerrada.';
+};
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
 $('#today').textContent=new Intl.DateTimeFormat('es-CO',{dateStyle:'full'}).format(new Date());
 function render(){
