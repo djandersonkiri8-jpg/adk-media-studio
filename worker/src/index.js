@@ -325,7 +325,8 @@ async function handleDashboard(env) {
   ]);
   return json({clients:queries[0].n,open_content:queries[1].n,pending_approvals:queries[2].n,active_prospects:queries[3].n,revenue_this_month:queries[4].n,currency:"COP"});
 }
-\nexport default {
+
+export default {
   async fetch(request, env) {
     const url=new URL(request.url);
     const path=url.pathname.replace(/\/$/,"")||"/";
