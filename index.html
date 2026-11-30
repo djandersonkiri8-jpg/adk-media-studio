@@ -71,6 +71,16 @@ main{padding:32px;max-width:1300px;width:100%;margin:auto}.top{display:flex;just
 
 <section class="section" id="content">
  <div class="section-head"><h2>Planificador de contenido</h2><button class="btn primary" id="newPost">＋ Nueva pieza</button></div>
+ <div class="card" id="aiStudioCard" style="margin-bottom:14px;border-color:#46542b">
+  <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap"><div><div class="eyebrow">ADK INTELLIGENCE</div><h3 style="margin:5px 0">Asistente de contenido IA</h3><div class="muted" style="font-size:13px">Genera ideas, guiones, copies y llamadas a la acción usando el perfil del cliente seleccionado.</div></div><span class="pill">Gemini conectado</span></div>
+  <div class="form" style="margin-top:14px">
+   <div class="field"><label>¿Qué necesitas crear?</label><select id="aiTask"><option value="idea">Ideas de contenido</option><option value="script">Guion para Reel / TikTok</option><option value="caption">Copy para publicar</option><option value="cta">Llamada a la acción</option><option value="strategy">Recomendación estratégica</option></select></div>
+   <div class="field"><label>Enfoque o tema (opcional)</label><input id="aiFocus" placeholder="Ej. mostrar trabajos recientes y atraer reservas"></div>
+  </div>
+  <div class="actions"><button type="button" class="btn primary" id="generateAI">✦ Generar con IA</button><span id="aiStatus" class="muted" style="font-size:12px;align-self:center" aria-live="polite">Selecciona un cliente en el formulario para usar su perfil.</span></div>
+  <div class="field" style="margin-top:12px"><label>Resultado de la IA</label><textarea id="aiOutput" style="min-height:150px" placeholder="Aquí aparecerán las propuestas generadas..."></textarea></div>
+  <div class="actions"><button type="button" class="btn" id="useAsScript">Usar como guion</button><button type="button" class="btn" id="useAsCaption">Usar como copy</button><button type="button" class="btn" id="useAsCTA">Usar como CTA</button><button type="button" class="btn" id="copyAI">Copiar resultado</button></div>
+ </div>
  <div class="card" id="postFormCard" hidden><h3 style="margin-top:0">Planificar publicación</h3><form id="postForm"><div class="form">
   <div class="field full"><label>Idea / título *</label><input name="title" required placeholder="Ej. 3 cuidados después de un tatuaje"></div>
   <div class="field"><label>Cliente</label><select name="client" id="postClient"><option value="">Sin asignar</option></select></div>
@@ -179,6 +189,40 @@ $('#resultForm').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new 
 $('#newProspect').onclick=()=>{$('#prospectForm').reset();$('#prospectFormCard').hidden=false;};
 $('#cancelProspect').onclick=()=>{$('#prospectForm').reset();$('#prospectFormCard').hidden=true;};
 $('#prospectForm').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));save('prospects',[...prospects,{...d,id:id()}]);e.target.reset();$('#prospectFormCard').hidden=true;};
+
+const AI_WORKER_URL='https://adk-media-ai.djandersonkiri8.workers.dev/';
+function buildAIPrompt(){
+ const c=clients.find(x=>x.id===$('#postClient').value);
+ const title=$('#postForm [name=title]').value.trim();
+ const format=$('#postForm [name=format]').value;
+ const task=$('#aiTask').value;
+ const focus=$('#aiFocus').value.trim();
+ const profile=c?[
+  'Negocio: '+c.name,'Sector: '+(c.sector||'No definido'),'Servicios/productos: '+(c.services||'No especificados'),
+  'Público objetivo: '+(c.audience||'No definido'),'Zona: '+(c.coverage||'No definida'),
+  'Diferenciador: '+(c.differentiator||'No especificado'),'Objetivo: '+(c.goal||'No definido'),
+  'Tono: '+(c.tone||'No definido'),'CTA habitual: '+(c.cta||'No definido'),'Notas: '+(c.notes||'Ninguna')
+ ].join('\n'):'No hay un cliente seleccionado. Trabaja con el tema general indicado y no inventes datos del negocio.';
+ const taskText={idea:'Propón 5 ideas de contenido concretas, variadas y accionables. Para cada una incluye gancho, desarrollo breve y objetivo.',script:'Escribe un guion completo para un video corto, con gancho de los primeros 2 segundos, escenas/tomas, texto o voz, desarrollo y cierre.',caption:'Redacta un copy listo para publicar, con primera línea atractiva, beneficio claro, tono natural, CTA y hashtags pertinentes sin abusar.',cta:'Propón 8 llamadas a la acción breves y naturales, adaptadas al objetivo comercial.',strategy:'Analiza el perfil suministrado y recomienda 3 acciones de contenido priorizadas para atraer clientes. Explica por qué y cómo medirlas.'}[task];
+ return 'Eres el estratega creativo de ADK Media Studio, una agencia de contenido para negocios locales. Escribe en español natural, claro y comercial, sin frases genéricas ni promesas falsas. Prioriza ideas que ayuden al negocio a conseguir consultas, reservas o ventas. No inventes precios, promociones, ubicaciones, resultados ni características que no estén en el perfil.\n\nPERFIL DEL CLIENTE:\n'+profile+'\n\nPIEZA EN PLANIFICACIÓN: '+(title||'Aún sin título')+'\nFORMATO: '+format+'\nENFOQUE SOLICITADO: '+(focus||'Propón el enfoque más adecuado según el perfil.')+'\n\nTAREA: '+taskText+'\n\nEntrega una respuesta práctica y lista para que el equipo de ADK la revise y use.';
+}
+$('#generateAI').onclick=async()=>{
+ const button=$('#generateAI'),status=$('#aiStatus'),output=$('#aiOutput');
+ button.disabled=true;button.textContent='Generando...';status.textContent='Consultando Gemini...';
+ try{
+  const response=await fetch(AI_WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:buildAIPrompt()})});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.details||data.error||'No se pudo generar la respuesta.');
+  if(!data.text)throw new Error('La IA devolvió una respuesta vacía.');
+  output.value=data.text;status.textContent='Propuesta generada. Revísala antes de usarla.';
+ }catch(error){status.textContent='Error: '+error.message;}
+ finally{button.disabled=false;button.textContent='✦ Generar con IA';}
+};
+$('#useAsScript').onclick=()=>{if($('#aiOutput').value.trim())$('#postForm [name=script]').value=$('#aiOutput').value;};
+$('#useAsCaption').onclick=()=>{if($('#aiOutput').value.trim())$('#postForm [name=caption]').value=$('#aiOutput').value;};
+$('#useAsCTA').onclick=()=>{if($('#aiOutput').value.trim())$('#postForm [name=cta]').value=$('#aiOutput').value;};
+$('#copyAI').onclick=async()=>{const value=$('#aiOutput').value;if(!value.trim())return;try{await navigator.clipboard.writeText(value);$('#aiStatus').textContent='Resultado copiado.';}catch(e){$('#aiStatus').textContent='No se pudo copiar automáticamente; selecciona el texto.';}};
+
 render();
 </script>
 </body></html>
