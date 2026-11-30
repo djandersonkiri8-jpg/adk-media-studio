@@ -233,7 +233,7 @@ $('#generateAI').onclick=async()=>{
  finally{button.disabled=false;button.textContent='✦ Generar con IA';}
 };
 function cleanAIText(value){
- return String(value||'').replace(/\r/g,'').replace(/```[\s\S]*?```/g,'').replace(/^\s{0,3}#{1,6}\s*/gm,'').replace(/\*\*(.*?)\*\*/g,'$1').replace(/__(.*?)__/g,'$1').replace(/(?<!\*)\*(?!\*)([^*\n]+)\*(?!\*)/g,'$1').replace(/(?<!_)_(?!_)([^_\n]+)_(?!_)/g,'$1').replace(/^\s*>\s?/gm,'').replace(/^\s*[-•]\s+/gm,'- ').replace(/^\s*---+\s*$/gm,'').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/[ \t]+\n/g,'\n').replace(/\n{3,}/g,'\n\n').trim();
+ return String(value||'').replace(/\r/g,'').replace(/```[\s\S]*?```/g,'').replace(/^\s{0,3}#{1,6}\s*/gm,'').replace(/\*\*(.*?)\*\*/g,'$1').replace(/__(.*?)__/g,'$1').replace(/(?<!\*)\*(?!\*)([^*\n]+)\*(?!\*)/g,'$1').replace(/(?<!_)_(?!_)([^_\n]+)_(?!_)/g,'$1').replace(/^\s*>\s?/gm,'').replace(/^\s*[-•*]\s+/gm,'- ').replace(/^\s*---+\s*$/gm,'').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/[ \t]+\n/g,'\n').replace(/\n{3,}/g,'\n\n').trim();
 }
 function transferAI(fieldName,label){
  const value=cleanAIText($('#aiOutput').value);
