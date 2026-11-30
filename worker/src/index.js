@@ -4,7 +4,7 @@
  * Social publishing is intentionally not exposed until OAuth and platform approvals exist.
  */
 const SESSION_DAYS = 7;
-const PBKDF2_ITERATIONS = 210000;
+const PBKDF2_ITERATIONS = 100000;
 const MAX_BODY_BYTES = 1024 * 1024;
 
 const RESOURCES = {
@@ -90,15 +90,18 @@ async function digest(value) {
   const data = new TextEncoder().encode(value);
   return b64url(await crypto.subtle.digest("SHA-256", data));
 }
-async function passwordHash(password, salt = randomToken()) {
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+async function passwordHash(password, env, salt = randomToken()) {
+  const pepper = String(env.AUTH_PEPPER || "");
+  if (pepper.length < 32) throw new Error("AUTH_PEPPER secret is missing or too short");
+  const material = new TextEncoder().encode(String(password) + "\\0" + pepper);
+  const key = await crypto.subtle.importKey("raw", material, "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits({ name:"PBKDF2", hash:"SHA-256", salt:new TextEncoder().encode(salt), iterations:PBKDF2_ITERATIONS }, key, 256);
   return salt + "." + b64url(bits);
 }
-async function verifyPassword(password, stored) {
+async function verifyPassword(password, stored, env) {
   const [salt, expected] = String(stored || "").split(".");
   if (!salt || !expected) return false;
-  const actual = await passwordHash(password, salt);
+  const actual = await passwordHash(password, env, salt);
   return actual === stored;
 }
 function safeEqual(a, b) {
@@ -195,7 +198,7 @@ async function handleAuth(path, request, env) {
     const user={id:crypto.randomUUID(),email,display_name:displayName||"Administrador ADK"};
     let bootstrapStage="password_hash";
     try {
-      const hash=await passwordHash(password);
+      const hash=await passwordHash(password,env);
       bootstrapStage="insert_user";
       await env.ADK_DB.prepare("INSERT INTO users(id,email,display_name,password_hash,role) VALUES (?,?,?,?, 'admin')").bind(user.id,user.email,user.display_name,hash).run();
       bootstrapStage="audit_log";
@@ -216,7 +219,7 @@ async function handleAuth(path, request, env) {
     const throttle=await loginThrottle(env,throttleKey);
     if (throttle.blocked) return json({error:"Demasiados intentos. Intenta más tarde.",retry_after:throttle.retry},429);
     const user=await env.ADK_DB.prepare("SELECT id,email,display_name,role,password_hash FROM users WHERE email=? AND is_active=1").bind(email).first();
-    if (!user || !(await verifyPassword(String(body.password||""),user.password_hash))) {
+    if (!user || !(await verifyPassword(String(body.password||""),user.password_hash,env))) {
       await failLogin(env,throttleKey);
       return json({error:"Correo o contraseña incorrectos."},401);
     }
