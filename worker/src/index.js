@@ -42,6 +42,31 @@ const RESOURCES = {
     table: "tasks",
     fields: ["client_id","content_id","title","description","due_at","priority","status"],
     required: ["title"]
+  },
+  campaigns: {
+    table: "campaigns",
+    fields: ["client_id","name","objective","channel","starts_on","ends_on","budget_amount","currency","status","notes"],
+    required: ["name"]
+  },
+  leads: {
+    table: "leads",
+    fields: ["client_id","campaign_id","name","contact","source","stage","estimated_value","notes"],
+    required: ["client_id"]
+  },
+  invoices: {
+    table: "invoices",
+    fields: ["client_id","invoice_number","description","amount","currency","issued_on","due_on","status"],
+    required: ["invoice_number","amount","issued_on"]
+  },
+  payments: {
+    table: "payments",
+    fields: ["invoice_id","client_id","amount","currency","paid_at","method","reference","notes"],
+    required: ["amount","paid_at"]
+  },
+  expenses: {
+    table: "expenses",
+    fields: ["description","category","amount","currency","spent_on","notes"],
+    required: ["description","amount","spent_on"]
   }
 };
 
