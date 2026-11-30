@@ -116,6 +116,8 @@ function originAllowed(request, env) {
   const origin = request.headers.get("Origin");
   if (!origin) return true;
   const allowed = String(env.APP_ORIGIN || "").split(",").map(x=>x.trim()).filter(Boolean);
+  // Allow the Worker itself for same-origin requests, plus the configured frontend.
+  allowed.push(new URL(request.url).origin);
   return allowed.includes(origin);
 }
 function corsHeaders(request, env) {
