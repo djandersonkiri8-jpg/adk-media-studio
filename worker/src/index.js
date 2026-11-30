@@ -244,7 +244,88 @@ async function handleResource(request, env, user, resource) {
   }
   return json({error:"Método no permitido."},405);
 }
-export default {
+
+async function handleAi(request, env, user) {
+  if (request.method!=="POST") return json({error:"Método no permitido."},405);
+  if (!env.GEMINI_API_KEY) return json({error:"Falta configurar GEMINI_API_KEY como secreto del Worker."},503);
+  const body=await readJson(request);
+  const task=String(body.task_type||"content").slice(0,60);
+  const clientId=body.client_id?String(body.client_id):null;
+  const userPrompt=String(body.prompt||"").trim();
+  if (!userPrompt || userPrompt.length>12000) return json({error:"El prompt es obligatorio y no puede superar 12.000 caracteres."},400);
+  let context="";
+  if (clientId) {
+    const client=await env.ADK_DB.prepare("SELECT name,sector,services,audience,coverage,differentiator,goal,tone,cta,notes FROM clients WHERE id=?").bind(clientId).first();
+    if (!client) return json({error:"Cliente no encontrado."},404);
+    context="\nPERFIL DEL CLIENTE:\n"+Object.entries(client).map(([k,v])=>k+": "+(v||"No definido")).join("\n");
+  }
+  const prompt="Eres ADK Intelligence, estratega de marketing de ADK Media. Responde en español natural, preciso y accionable. No inventes datos, precios, resultados ni características. Distingue hechos de recomendaciones.\n"+context+"\n\nTIPO DE TAREA: "+task+"\nSOLICITUD:\n"+userPrompt;
+  const model=env.GEMINI_MODEL||"gemini-3.5-flash-lite";
+  const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(model)+":generateContent",{
+    method:"POST",headers:{"content-type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},
+    body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.7,maxOutputTokens:4096}})
+  });
+  const data=await response.json();
+  if (!response.ok) {
+    console.error("Gemini provider error",response.status,data);
+    return json({error:"Gemini no pudo completar la solicitud.",provider_status:response.status},502);
+  }
+  const text=data?.candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("\n").trim();
+  if (!text) return json({error:"Gemini devolvió una respuesta vacía."},502);
+  const id=crypto.randomUUID();
+  await env.ADK_DB.prepare("INSERT INTO ai_generations(id,client_id,task_type,prompt_summary,result_json,model,status) VALUES (?,?,?,?,?,?,?)")
+    .bind(id,clientId,task,userPrompt.slice(0,500),JSON.stringify({text}),model,"generated").run();
+  await audit(env,user.id,"ai_generation",id,"generate",{task_type:task,client_id:clientId});
+  return json({id,text,model,created_at:new Date().toISOString()});
+}
+async function handleApprovals(path,request,env,user) {
+  if (path==="/api/approvals" && request.method==="GET") {
+    const rows=await env.ADK_DB.prepare("SELECT a.*,c.title AS content_title,c.client_id FROM approvals a JOIN content_items c ON c.id=a.content_id ORDER BY a.created_at DESC LIMIT 200").all();
+    return json({items:rows.results||[]});
+  }
+  if (path==="/api/approvals" && request.method==="POST") {
+    const body=await readJson(request);
+    const content=await env.ADK_DB.prepare("SELECT id,status FROM content_items WHERE id=?").bind(String(body.content_id||"")).first();
+    if (!content) return json({error:"Contenido no encontrado."},404);
+    if (content.status==="Publicado") return json({error:"El contenido ya figura como publicado."},409);
+    const pending=await env.ADK_DB.prepare("SELECT id FROM approvals WHERE content_id=? AND status='pending'").bind(content.id).first();
+    if (pending) return json({error:"Este contenido ya tiene una aprobación pendiente.",approval_id:pending.id},409);
+    const id=crypto.randomUUID();
+    await env.ADK_DB.prepare("INSERT INTO approvals(id,content_id,requested_by,status) VALUES (?,?,?,'pending')").bind(id,content.id,user.id).run();
+    await env.ADK_DB.prepare("INSERT INTO approval_history(id,approval_id,action,note,actor_user_id) VALUES (?,?, 'requested', ?, ?)").bind(crypto.randomUUID(),id,cleanText(body.note,2000),user.id).run();
+    await env.ADK_DB.prepare("UPDATE content_items SET status='En revisión',updated_at=? WHERE id=?").bind(new Date().toISOString(),content.id).run();
+    await audit(env,user.id,"approval",id,"request",{content_id:content.id});
+    return json({id,status:"pending",content_id:content.id},201);
+  }
+  const decision=path.match(/^\/api\/approvals\/([^/]+)\/decision$/);
+  if (decision && request.method==="POST") {
+    const body=await readJson(request);
+    const action=String(body.action||"");
+    if (!["approved","rejected"].includes(action)) return json({error:"La decisión debe ser approved o rejected."},400);
+    const approval=await env.ADK_DB.prepare("SELECT id,content_id,status FROM approvals WHERE id=?").bind(decision[1]).first();
+    if (!approval) return json({error:"Aprobación no encontrada."},404);
+    if (approval.status!=="pending") return json({error:"Esta aprobación ya fue resuelta."},409);
+    const note=cleanText(body.note,2000);
+    const now=new Date().toISOString();
+    await env.ADK_DB.prepare("UPDATE approvals SET status=?,decision_note=?,decided_at=? WHERE id=?").bind(action,note,now,approval.id).run();
+    await env.ADK_DB.prepare("UPDATE content_items SET status=?,updated_at=? WHERE id=?").bind(action==="approved"?"Aprobado":"En producción",now,approval.content_id).run();
+    await env.ADK_DB.prepare("INSERT INTO approval_history(id,approval_id,action,note,actor_user_id) VALUES (?,?,?,?,?)").bind(crypto.randomUUID(),approval.id,action,note,user.id).run();
+    await audit(env,user.id,"approval",approval.id,action,{content_id:approval.content_id});
+    return json({success:true,status:action,content_id:approval.content_id});
+  }
+  return null;
+}
+async function handleDashboard(env) {
+  const queries=await Promise.all([
+    env.ADK_DB.prepare("SELECT COUNT(*) AS n FROM clients WHERE status='active'").first(),
+    env.ADK_DB.prepare("SELECT COUNT(*) AS n FROM content_items WHERE status NOT IN ('Publicado','Archivado')").first(),
+    env.ADK_DB.prepare("SELECT COUNT(*) AS n FROM approvals WHERE status='pending'").first(),
+    env.ADK_DB.prepare("SELECT COUNT(*) AS n FROM prospects WHERE stage NOT IN ('Cliente ganado','No interesado')").first(),
+    env.ADK_DB.prepare("SELECT COALESCE(SUM(amount),0) AS n FROM payments WHERE substr(paid_at,1,7)=substr(date('now'),1,7)").first()
+  ]);
+  return json({clients:queries[0].n,open_content:queries[1].n,pending_approvals:queries[2].n,active_prospects:queries[3].n,revenue_this_month:queries[4].n,currency:"COP"});
+}
+\nexport default {
   async fetch(request, env) {
     const url=new URL(request.url);
     const path=url.pathname.replace(/\/$/,"")||"/";
@@ -269,6 +350,18 @@ export default {
       const user=await currentUser(request,env);
       if (!user) return json({error:"Sesión no válida o vencida."},401,headers);
       if (path==="/api/auth/me" && request.method==="GET") return json({user:{id:user.id,email:user.email,display_name:user.display_name,role:user.role}},200,headers);
+      if (path==="/api/dashboard" && request.method==="GET") {
+        const response=await handleDashboard(env);
+        return new Response(response.body,{status:response.status,headers:{...Object.fromEntries(response.headers),...headers}});
+      }
+      if (path==="/api/ai/generate") {
+        const response=await handleAi(request,env,user);
+        return new Response(response.body,{status:response.status,headers:{...Object.fromEntries(response.headers),...headers}});
+      }
+      if (path.startsWith("/api/approvals")) {
+        const response=await handleApprovals(path,request,env,user);
+        if (response) return new Response(response.body,{status:response.status,headers:{...Object.fromEntries(response.headers),...headers}});
+      }
       const resource=resourceFor(path);
       if (resource) {
         const response=await handleResource(request,env,user,resource);
