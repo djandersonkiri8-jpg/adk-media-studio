@@ -193,11 +193,20 @@ async function handleAuth(path, request, env) {
     if (!validEmail(email)) return json({error:"Correo electrónico inválido."},400);
     if (password.length<14 || password.length>128) return json({error:"La contraseña debe tener entre 14 y 128 caracteres."},400);
     const user={id:crypto.randomUUID(),email,display_name:displayName||"Administrador ADK"};
-    const hash=await passwordHash(password);
-    await env.ADK_DB.prepare("INSERT INTO users(id,email,display_name,password_hash,role) VALUES (?,?,?,?, 'admin')").bind(user.id,user.email,user.display_name,hash).run();
-    await audit(env,user.id,"user",user.id,"admin_bootstrap",{email});
-    const session=await createSession(user,env);
-    return json({user,session},201);
+    let bootstrapStage="password_hash";
+    try {
+      const hash=await passwordHash(password);
+      bootstrapStage="insert_user";
+      await env.ADK_DB.prepare("INSERT INTO users(id,email,display_name,password_hash,role) VALUES (?,?,?,?, 'admin')").bind(user.id,user.email,user.display_name,hash).run();
+      bootstrapStage="audit_log";
+      await audit(env,user.id,"user",user.id,"admin_bootstrap",{email});
+      bootstrapStage="create_session";
+      const session=await createSession(user,env);
+      return json({user,session},201);
+    } catch(error) {
+      console.error("ADK bootstrap failed", {stage:bootstrapStage,name:error?.name||"Error",message:error?.message||"Unknown error"});
+      return json({error:"No se pudo completar el registro inicial.",stage:bootstrapStage},500);
+    }
   }
   if (path === "/api/auth/login" && request.method === "POST") {
     const body=await readJson(request);
