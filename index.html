@@ -32,6 +32,7 @@ main{padding:32px;max-width:1300px;width:100%;margin:auto}.top{display:flex;just
  <nav class="nav" aria-label="Navegación">
   <button class="active" data-page="home">◫ &nbsp; Resumen</button>
   <button data-page="clients">♙ &nbsp; Clientes</button>
+  <button data-page="accounts">◎ &nbsp; Cuentas conectadas</button>
   <button data-page="prospects">◎ &nbsp; Prospección</button>
   <button data-page="content">▤ &nbsp; Contenido</button>
   <button data-page="ideas">✳ &nbsp; Banco de ideas</button>
@@ -91,6 +92,16 @@ main{padding:32px;max-width:1300px;width:100%;margin:auto}.top{display:flex;just
   <div class="field full"><label>Notas internas</label><textarea name="notes" placeholder="Referencias, restricciones, observaciones..."></textarea></div>
  </div><div class="actions"><button class="btn primary">Guardar cliente</button><button type="button" class="btn" id="cancelClient">Cancelar</button></div></form></div>
  <div id="clientsList" class="list"></div>
+</section>
+
+<section class="section" id="accounts">
+ <div class="section-head"><h2>Cuentas sociales por cliente</h2><button class="btn primary" id="newAccount">＋ Registrar cuenta</button></div>
+ <div class="card" id="accountFormCard" hidden><h3 style="margin-top:0">Registrar cuenta social</h3><form id="accountForm"><div class="form">
+  <div class="field"><label>Cliente *</label><select name="client_id" id="accountClient" required><option value="">Selecciona un cliente</option></select></div>
+  <div class="field"><label>Plataforma *</label><select name="platform" required><option value="instagram">Instagram</option><option value="facebook">Facebook</option><option value="tiktok">TikTok</option></select></div>
+  <div class="field full"><label>Usuario o nombre de la cuenta</label><input name="account_name" placeholder="Ej. @maffiatattoo"></div>
+ </div><p class="muted" style="font-size:12px">Esto registra la cuenta en la ficha del cliente. La autorización oficial de la plataforma se realizará después; no introduzcas contraseñas ni tokens aquí.</p><div class="actions"><button class="btn primary">Guardar cuenta</button><button type="button" class="btn" id="cancelAccount">Cancelar</button></div></form></div>
+ <div id="accountsList" class="list"></div>
 </section>
 
 <section class="section" id="content">
@@ -190,6 +201,7 @@ function clientFromApi(c){
 }
 function prospectToApi(p){return {id:p.id,name:p.name,contact:p.contact||null,channel:p.channel||null,service:p.service||null,stage:p.stage||'Por contactar',follow_up_at:p.followUp||null,estimated_value:Number(p.value||0),notes:p.notes||null};}
 function prospectFromApi(p){return {id:p.id,name:p.name,contact:p.contact||'',channel:p.channel||'',service:p.service||'',stage:p.stage||'Por contactar',followUp:p.follow_up_at||'',value:String(p.estimated_value||0),notes:p.notes||''};}
+async function refreshSocialAccounts(){const data=await apiCall('/api/social_accounts');socialAccounts=data.items||[];renderSocialAccounts();}
 async function syncInitialData(){
  const localClients=JSON.parse(localStorage.getItem('adk_clients')||'[]');
  const localProspects=JSON.parse(localStorage.getItem('adk_prospects')||'[]');
@@ -209,7 +221,7 @@ $('#loginForm').onsubmit=async e=>{
  try{
   const result=await apiCall('/api/auth/login',{method:'POST',body:JSON.stringify({email:$('#loginEmail').value.trim(),password:$('#loginPassword').value})});
   apiToken=result.session.token;sessionStorage.setItem(SESSION_KEY,apiToken);
-  await syncInitialData();$('#authGate').style.display='none';$('#appRoot').style.display='grid';render();
+  await syncInitialData();await refreshSocialAccounts();$('#authGate').style.display='none';$('#appRoot').style.display='grid';render();
   $('#loginPassword').value='';
  }catch(error){apiToken='';sessionStorage.removeItem(SESSION_KEY);msg.textContent=error.message;}
  finally{button.disabled=false;}
@@ -219,13 +231,14 @@ const save=(k,v)=>{localStorage.setItem('adk_'+k,JSON.stringify(v));render()};
 let clients=load('clients'),posts=load('posts'),ideas=load('ideas'),results=load('results'),prospects=load('prospects');
 let editingPostId=null;
 let editingClientId=null;
+let socialAccounts=[];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clientName=id=>clients.find(c=>c.id===id)?.name||'Sin asignar';
-function go(page){document.querySelectorAll('.section').forEach(x=>x.classList.toggle('active',x.id===page));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===page));$('#pageTitle').textContent=({home:'Centro de operaciones',clients:'Clientes',content:'Contenido',ideas:'Banco de ideas',results:'Resultados',prospects:'Prospección'})[page];}
+function go(page){document.querySelectorAll('.section').forEach(x=>x.classList.toggle('active',x.id===page));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===page));$('#pageTitle').textContent=({home:'Centro de operaciones',clients:'Clientes',accounts:'Cuentas conectadas',content:'Contenido',ideas:'Banco de ideas',results:'Resultados',prospects:'Prospección'})[page];}
 document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>go(b.dataset.page));
 async function requireSession(){
  if(!apiToken)return;
- try{await apiCall('/api/auth/me');await syncInitialData();$('#authGate').style.display='none';$('#appRoot').style.display='grid';render();}
+ try{await apiCall('/api/auth/me');await syncInitialData();await refreshSocialAccounts();$('#authGate').style.display='none';$('#appRoot').style.display='grid';render();}
  catch(error){apiToken='';sessionStorage.removeItem(SESSION_KEY);$('#authGate').style.display='block';$('#appRoot').style.display='none';}
 }
 requireSession();
@@ -235,10 +248,12 @@ $('#logoutButton').onclick=async()=>{
 };
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
 $('#today').textContent=new Intl.DateTimeFormat('es-CO',{dateStyle:'full'}).format(new Date());
+function renderSocialAccounts(){const root=$('#accountsList');if(!root)return;root.innerHTML=socialAccounts.length?socialAccounts.map(a=>{const platform=({instagram:'Instagram',facebook:'Facebook',tiktok:'TikTok'})[a.platform]||a.platform;const status=({pending:'Pendiente de autorización',connected:'Conectada',expired:'Autorización vencida',revoked:'Acceso revocado',error:'Error de conexión'})[a.connection_status]||'Pendiente de autorización';return '<div class="item"><div><strong>'+esc(clientName(a.client_id))+' · '+esc(platform)+'</strong><br><small>'+esc(a.account_name||'Cuenta sin usuario')+'</small><br><small>Estado: '+esc(status)+'</small></div><button class="btn danger" data-del-account="'+esc(a.id)+'">Eliminar</button></div>';}).join(''):'<div class="empty">Todavía no hay cuentas registradas. Primero agrega un cliente y registra aquí sus perfiles sociales.</div>';document.querySelectorAll('[data-del-account]').forEach(b=>b.onclick=async()=>{if(!confirm('¿Eliminar esta cuenta del registro de ADK?'))return;try{await remoteDelete('social_accounts',b.dataset.delAccount);await refreshSocialAccounts();}catch(error){alert('No se pudo eliminar la cuenta: '+error.message);}});}
 function render(){
  clients=load('clients');posts=load('posts');ideas=load('ideas');results=load('results');prospects=load('prospects');
- $('#statClients').textContent=clients.length;$('#statContent').textContent=posts.length;$('#statIdeas').textContent=ideas.length;$('#statResults').textContent=results.length;
+ $('#statClients').textContent=clients.length;renderSocialAccounts();$('#statContent').textContent=posts.length;$('#statIdeas').textContent=ideas.length;$('#statResults').textContent=results.length;
  const opts='<option value="">Sin asignar</option>'+clients.map(c=>'<option value="'+c.id+'">'+esc(c.name)+'</option>').join('');
+ $('#accountClient').innerHTML='<option value="">Selecciona un cliente</option>'+clients.map(c=>'<option value="'+c.id+'">'+esc(c.name)+'</option>').join('');
  $('#postClient').innerHTML=opts;$('#resultClient').innerHTML=opts;
  $('#clientsList').innerHTML=clients.length?clients.map(c=>'<div class="item" style="align-items:flex-start"><div style="flex:1;min-width:0"><strong>'+esc(c.name)+'</strong><br><small>'+esc(c.sector||'Sin sector')+' · '+esc(c.social||'Sin red registrada')+' · '+esc(c.coverage||'Zona sin definir')+'</small><details style="margin-top:8px"><summary style="cursor:pointer;color:var(--accent);font-size:12px">Ver perfil estratégico</summary><div class="muted" style="font-size:13px;margin-top:8px">'+(c.services?'<p><b>Servicios:</b><br>'+esc(c.services)+'</p>':'')+(c.audience?'<p><b>Público:</b><br>'+esc(c.audience)+'</p>':'')+(c.differentiator?'<p><b>Diferenciador:</b><br>'+esc(c.differentiator)+'</p>':'')+(c.goal?'<p><b>Objetivo:</b> '+esc(c.goal)+'</p>':'')+(c.tone?'<p><b>Tono:</b> '+esc(c.tone)+'</p>':'')+(c.cta?'<p><b>CTA:</b> '+esc(c.cta)+'</p>':'')+(c.notes?'<p><b>Notas:</b><br>'+esc(c.notes)+'</p>':'')+'</div></details></div><div style="display:grid;gap:8px;justify-items:end"><span class="pill">'+esc(c.status)+'</span><button class="btn" data-edit-client="'+c.id+'">Editar perfil</button></div></div>').join(''):'<div class="empty">Todavía no hay clientes. Registra el primero para organizar tu cartera.</div>';
  document.querySelectorAll('[data-edit-client]').forEach(b=>b.onclick=()=>{const cl=clients.find(x=>x.id===b.dataset.editClient);if(!cl)return;editingClientId=cl.id;go('clients');$('#clientFormCard').hidden=false;$('#clientFormCard h3').textContent='Editar perfil del cliente';for(const k of ['name','sector','social','status','services','audience','coverage','differentiator','goal','tone','cta','notes'])$('#clientForm [name='+k+']').value=cl[k]||'';$('#clientFormCard').scrollIntoView({behavior:'smooth',block:'start'});});
@@ -262,6 +277,9 @@ function render(){
 const id=()=>crypto.randomUUID?crypto.randomUUID():String(Date.now()+Math.random());
 $('#newClient').onclick=()=>{editingClientId=null;$('#clientForm').reset();$('#clientFormCard h3').textContent='Registrar negocio';$('#clientFormCard').hidden=false;};$('#cancelClient').onclick=()=>{editingClientId=null;$('#clientForm').reset();$('#clientFormCard h3').textContent='Registrar negocio';$('#clientFormCard').hidden=true;};
 $('#clientForm').onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));const record=editingClientId?{...clients.find(cl=>cl.id===editingClientId),...d}:{...d,id:id()};const button=e.submitter;button.disabled=true;try{if(editingClientId)await remoteSave('clients',editingClientId,clientToApi(record));else await apiCall('/api/clients',{method:'POST',body:JSON.stringify(clientToApi(record))});const fresh=await apiCall('/api/clients');save('clients',(fresh.items||[]).map(clientFromApi));editingClientId=null;e.target.reset();$('#clientFormCard h3').textContent='Registrar negocio';$('#clientFormCard').hidden=true;}catch(error){alert('No se pudo guardar el cliente: '+error.message);}finally{button.disabled=false;}};
+$('#newAccount').onclick=()=>{if(!clients.length){alert('Registra primero un cliente.');return;}$('#accountForm').reset();$('#accountFormCard').hidden=false;};
+$('#cancelAccount').onclick=()=>{$('#accountForm').reset();$('#accountFormCard').hidden=true;};
+$('#accountForm').onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));const button=e.submitter;button.disabled=true;try{await apiCall('/api/social_accounts',{method:'POST',body:JSON.stringify({id:id(),client_id:d.client_id,platform:d.platform,account_name:d.account_name||null})});await refreshSocialAccounts();e.target.reset();$('#accountFormCard').hidden=true;}catch(error){alert('No se pudo registrar la cuenta: '+error.message);}finally{button.disabled=false;}};
 $('#newPost').onclick=()=>{editingPostId=null;$('#postForm').reset();$('#postFormCard h3').textContent='Planificar publicación';$('#postFormCard').hidden=false;};$('#cancelPost').onclick=()=>{editingPostId=null;$('#postForm').reset();$('#postFormCard h3').textContent='Planificar publicación';$('#postFormCard').hidden=true;};
 $('#postForm').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));if(editingPostId){save('posts',posts.map(p=>p.id===editingPostId?{...p,...d}:p));editingPostId=null;}else{save('posts',[...posts,{...d,id:id()}]);}e.target.reset();$('#postFormCard h3').textContent='Planificar publicación';$('#postFormCard').hidden=true;};
 $('#ideaForm').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));save('ideas',[...ideas,{...d,id:id()}]);e.target.reset();};
