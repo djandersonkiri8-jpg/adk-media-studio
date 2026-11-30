@@ -16,7 +16,17 @@ main{padding:32px;max-width:1300px;width:100%;margin:auto}.top{display:flex;just
 </style>
 </head>
 <body>
-<div class="app">
+<div id="authGate" style="max-width:440px;margin:9vh auto;padding:26px;background:var(--panel);border:1px solid var(--line);border-radius:14px">
+ <div class="eyebrow">ADK MEDIA · ACCESO PRIVADO</div><h1 style="margin:8px 0">ADK Media Studio</h1>
+ <p class="muted">Inicia sesión para acceder a los datos sincronizados de la agencia.</p>
+ <form id="loginForm">
+  <div class="field" style="margin:14px 0"><label>Correo administrador</label><input id="loginEmail" type="email" autocomplete="username" required></div>
+  <div class="field" style="margin:14px 0"><label>Contraseña</label><input id="loginPassword" type="password" autocomplete="current-password" required></div>
+  <button class="btn primary" id="loginButton" type="submit">Iniciar sesión</button>
+  <p id="loginMessage" class="muted" role="status"></p>
+ </form>
+</div>
+<div class="app" id="appRoot" style="display:none">
 <aside class="side">
  <div class="brandline"><div><div class="brand">ADK <span>MEDIA</span></div><div class="subbrand">STUDIO · BETA 0.1</div></div></div>
  <nav class="nav" aria-label="Navegación">
@@ -157,6 +167,53 @@ main{padding:32px;max-width:1300px;width:100%;margin:auto}.top{display:flex;just
 </main></div>
 <script>
 const $=s=>document.querySelector(s);
+const API_BASE='https://adk-media-studio.djandersonkiri8.workers.dev';
+const SESSION_KEY='adk_session';
+let apiToken=sessionStorage.getItem(SESSION_KEY)||'';
+async function apiCall(path,options={}) {
+ const headers={'Content-Type':'application/json',...(options.headers||{})};
+ if(apiToken)headers.Authorization='Bearer '+apiToken;
+ const response=await fetch(API_BASE+path,{...options,headers});
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok)throw new Error(data.error||'Error de API '+response.status);
+ return data;
+}
+function clientToApi(c){
+ const social=String(c.social||'').trim();
+ const isHandle=/^@|instagram\.com\//i.test(social);
+ const notes=[c.notes||'',social&&!isHandle?'Red social registrada: '+social:''].filter(Boolean).join('\n');
+ return {id:c.id,name:c.name,business_name:c.name,sector:c.sector||null,instagram_handle:isHandle?social:null,coverage:c.coverage||null,audience:c.audience||null,services:c.services||null,differentiator:c.differentiator||null,goal:c.goal||null,tone:c.tone||null,cta:c.cta||null,notes:notes||null,status:({'Prospecto':'lead','Activo':'active','Pausado':'paused'}[c.status]||'active')};
+}
+function clientFromApi(c){
+ const status=({'lead':'Prospecto','active':'Activo','paused':'Pausado','closed':'Pausado'}[c.status]||'Activo');
+ return {id:c.id,name:c.name||c.business_name||'',sector:c.sector||'',social:c.instagram_handle||'',status,services:c.services||'',audience:c.audience||'',coverage:c.coverage||'',differentiator:c.differentiator||'',goal:c.goal||'',tone:c.tone||'',cta:c.cta||'',notes:c.notes||''};
+}
+function prospectToApi(p){return {id:p.id,name:p.name,contact:p.contact||null,channel:p.channel||null,service:p.service||null,stage:p.stage||'Por contactar',follow_up_at:p.followUp||null,estimated_value:Number(p.value||0),notes:p.notes||null};}
+function prospectFromApi(p){return {id:p.id,name:p.name,contact:p.contact||'',channel:p.channel||'',service:p.service||'',stage:p.stage||'Por contactar',followUp:p.follow_up_at||'',value:String(p.estimated_value||0),notes:p.notes||''};}
+async function syncInitialData(){
+ const localClients=JSON.parse(localStorage.getItem('adk_clients')||'[]');
+ const localProspects=JSON.parse(localStorage.getItem('adk_prospects')||'[]');
+ const [remoteClients,remoteProspects]=await Promise.all([apiCall('/api/clients'),apiCall('/api/prospects')]);
+ const clientIds=new Set((remoteClients.items||[]).map(x=>x.id));
+ const prospectIds=new Set((remoteProspects.items||[]).map(x=>x.id));
+ for(const c of localClients)if(c.id&&!clientIds.has(c.id)){await apiCall('/api/clients',{method:'POST',body:JSON.stringify(clientToApi(c))});clientIds.add(c.id);}
+ for(const p of localProspects)if(p.id&&!prospectIds.has(p.id)){await apiCall('/api/prospects',{method:'POST',body:JSON.stringify(prospectToApi(p))});prospectIds.add(p.id);}
+ const [freshClients,freshProspects]=await Promise.all([apiCall('/api/clients'),apiCall('/api/prospects')]);
+ localStorage.setItem('adk_clients',JSON.stringify((freshClients.items||[]).map(clientFromApi)));
+ localStorage.setItem('adk_prospects',JSON.stringify((freshProspects.items||[]).map(prospectFromApi)));
+}
+async function remoteSave(resource,id,payload){return apiCall('/api/'+resource+'/'+encodeURIComponent(id),{method:'PUT',body:JSON.stringify(payload)});}
+async function remoteDelete(resource,id){return apiCall('/api/'+resource+'/'+encodeURIComponent(id),{method:'DELETE'});}
+$('#loginForm').onsubmit=async e=>{
+ e.preventDefault();const button=$('#loginButton'),msg=$('#loginMessage');button.disabled=true;msg.textContent='Verificando acceso…';
+ try{
+  const result=await apiCall('/api/auth/login',{method:'POST',body:JSON.stringify({email:$('#loginEmail').value.trim(),password:$('#loginPassword').value})});
+  apiToken=result.session.token;sessionStorage.setItem(SESSION_KEY,apiToken);
+  await syncInitialData();$('#authGate').style.display='none';$('#appRoot').style.display='grid';render();
+  $('#loginPassword').value='';
+ }catch(error){apiToken='';sessionStorage.removeItem(SESSION_KEY);msg.textContent=error.message;}
+ finally{button.disabled=false;}
+};
 const load=k=>JSON.parse(localStorage.getItem('adk_'+k)||'[]');
 const save=(k,v)=>{localStorage.setItem('adk_'+k,JSON.stringify(v));render()};
 let clients=load('clients'),posts=load('posts'),ideas=load('ideas'),results=load('results'),prospects=load('prospects');
@@ -166,6 +223,12 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const clientName=id=>clients.find(c=>c.id===id)?.name||'Sin asignar';
 function go(page){document.querySelectorAll('.section').forEach(x=>x.classList.toggle('active',x.id===page));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===page));$('#pageTitle').textContent=({home:'Centro de operaciones',clients:'Clientes',content:'Contenido',ideas:'Banco de ideas',results:'Resultados',prospects:'Prospección'})[page];}
 document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>go(b.dataset.page));
+async function requireSession(){
+ if(!apiToken)return;
+ try{await apiCall('/api/auth/me');await syncInitialData();$('#authGate').style.display='none';$('#appRoot').style.display='grid';render();}
+ catch(error){apiToken='';sessionStorage.removeItem(SESSION_KEY);$('#authGate').style.display='block';$('#appRoot').style.display='none';}
+}
+requireSession();
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
 $('#today').textContent=new Intl.DateTimeFormat('es-CO',{dateStyle:'full'}).format(new Date());
 function render(){
@@ -187,14 +250,14 @@ function render(){
  document.querySelectorAll('[data-use]').forEach(b=>b.onclick=()=>{const i=ideas.find(x=>x.id===b.dataset.use);go('content');$('#postFormCard').hidden=false;$('#postForm [name=title]').value=i.title;$('#postForm [name=format]').value=i.format;});
 
  $('#prospectsList').innerHTML=prospects.length?prospects.map(p=>'<div class="item"><div><strong>'+esc(p.name)+'</strong><br><small>'+esc(p.contact||'Sin contacto')+' · '+esc(p.channel||'Sin canal')+' · '+esc(p.service||'Por definir')+'</small><br><small>Etapa: '+esc(p.stage||'Por contactar')+' · Seguimiento: '+esc(p.followUp||'Sin fecha')+' · Potencial: $'+Number(p.value||0).toLocaleString('es-CO')+' COP</small>'+(p.notes?'<br><small>'+esc(p.notes)+'</small>':'')+'</div><div style="display:grid;gap:7px"><select data-prospect-stage="'+p.id+'"><option'+(p.stage==='Por contactar'?' selected':'')+'>Por contactar</option><option'+(p.stage==='Contactado'?' selected':'')+'>Contactado</option><option'+(p.stage==='Respondió'?' selected':'')+'>Respondió</option><option'+(p.stage==='Diagnóstico / reunión'?' selected':'')+'>Diagnóstico / reunión</option><option'+(p.stage==='Propuesta enviada'?' selected':'')+'>Propuesta enviada</option><option'+(p.stage==='Cliente ganado'?' selected':'')+'>Cliente ganado</option><option'+(p.stage==='No interesado'?' selected':'')+'>No interesado</option></select><button class="btn danger" data-del-prospect="'+p.id+'">Eliminar</button></div></div>').join(''):'<div class="empty">Todavía no hay prospectos. Registra negocios a los que ADK pueda ofrecer una solución.</div>';
- document.querySelectorAll('[data-prospect-stage]').forEach(x=>x.onchange=()=>save('prospects',prospects.map(p=>p.id===x.dataset.prospectStage?{...p,stage:x.value}:p)));
- document.querySelectorAll('[data-del-prospect]').forEach(x=>x.onclick=()=>{if(confirm('¿Eliminar este prospecto?'))save('prospects',prospects.filter(p=>p.id!==x.dataset.delProspect))});
+ document.querySelectorAll('[data-prospect-stage]').forEach(x=>x.onchange=async()=>{const p=prospects.find(p=>p.id===x.dataset.prospectStage);if(!p)return;try{await remoteSave('prospects',p.id,{stage:x.value});const fresh=await apiCall('/api/prospects');save('prospects',(fresh.items||[]).map(prospectFromApi));}catch(error){alert('No se pudo actualizar la etapa: '+error.message);render();}});
+ document.querySelectorAll('[data-del-prospect]').forEach(x=>x.onclick=async()=>{if(!confirm('¿Eliminar este prospecto?'))return;try{await remoteDelete('prospects',x.dataset.delProspect);const fresh=await apiCall('/api/prospects');save('prospects',(fresh.items||[]).map(prospectFromApi));}catch(error){alert('No se pudo eliminar: '+error.message);}});
  $('#resultsRows').innerHTML=results.length?[...results].reverse().map(r=>'<tr><td>'+esc(clientName(r.client))+'</td><td>'+esc(r.period)+'</td><td>'+Number(r.reach).toLocaleString('es-CO')+'</td><td>'+Number(r.engagement).toLocaleString('es-CO')+'</td><td>'+Number(r.leads).toLocaleString('es-CO')+'</td><td><button class="btn danger" data-del-result="'+r.id+'">Eliminar</button></td></tr>').join(''):'<tr><td colspan="6" class="muted">Todavía no hay mediciones.</td></tr>';
  document.querySelectorAll('[data-del-result]').forEach(b=>b.onclick=()=>{if(confirm('¿Eliminar esta medición?'))save('results',results.filter(r=>r.id!==b.dataset.delResult))});
 }
 const id=()=>crypto.randomUUID?crypto.randomUUID():String(Date.now()+Math.random());
 $('#newClient').onclick=()=>{editingClientId=null;$('#clientForm').reset();$('#clientFormCard h3').textContent='Registrar negocio';$('#clientFormCard').hidden=false;};$('#cancelClient').onclick=()=>{editingClientId=null;$('#clientForm').reset();$('#clientFormCard h3').textContent='Registrar negocio';$('#clientFormCard').hidden=true;};
-$('#clientForm').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));if(editingClientId){save('clients',clients.map(cl=>cl.id===editingClientId?{...cl,...d}:cl));editingClientId=null;}else{save('clients',[...clients,{...d,id:id()}]);}e.target.reset();$('#clientFormCard h3').textContent='Registrar negocio';$('#clientFormCard').hidden=true;};
+$('#clientForm').onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));const record=editingClientId?{...clients.find(cl=>cl.id===editingClientId),...d}:{...d,id:id()};const button=e.submitter;button.disabled=true;try{if(editingClientId)await remoteSave('clients',editingClientId,clientToApi(record));else await apiCall('/api/clients',{method:'POST',body:JSON.stringify(clientToApi(record))});const fresh=await apiCall('/api/clients');save('clients',(fresh.items||[]).map(clientFromApi));editingClientId=null;e.target.reset();$('#clientFormCard h3').textContent='Registrar negocio';$('#clientFormCard').hidden=true;}catch(error){alert('No se pudo guardar el cliente: '+error.message);}finally{button.disabled=false;}};
 $('#newPost').onclick=()=>{editingPostId=null;$('#postForm').reset();$('#postFormCard h3').textContent='Planificar publicación';$('#postFormCard').hidden=false;};$('#cancelPost').onclick=()=>{editingPostId=null;$('#postForm').reset();$('#postFormCard h3').textContent='Planificar publicación';$('#postFormCard').hidden=true;};
 $('#postForm').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));if(editingPostId){save('posts',posts.map(p=>p.id===editingPostId?{...p,...d}:p));editingPostId=null;}else{save('posts',[...posts,{...d,id:id()}]);}e.target.reset();$('#postFormCard h3').textContent='Planificar publicación';$('#postFormCard').hidden=true;};
 $('#ideaForm').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));save('ideas',[...ideas,{...d,id:id()}]);e.target.reset();};
@@ -202,7 +265,7 @@ $('#resultForm').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new 
 
 $('#newProspect').onclick=()=>{$('#prospectForm').reset();$('#prospectFormCard').hidden=false;};
 $('#cancelProspect').onclick=()=>{$('#prospectForm').reset();$('#prospectFormCard').hidden=true;};
-$('#prospectForm').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));save('prospects',[...prospects,{...d,id:id()}]);e.target.reset();$('#prospectFormCard').hidden=true;};
+$('#prospectForm').onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));const record={...d,id:id()};const button=e.submitter;button.disabled=true;try{await apiCall('/api/prospects',{method:'POST',body:JSON.stringify(prospectToApi(record))});const fresh=await apiCall('/api/prospects');save('prospects',(fresh.items||[]).map(prospectFromApi));e.target.reset();$('#prospectFormCard').hidden=true;}catch(error){alert('No se pudo guardar el prospecto: '+error.message);}finally{button.disabled=false;}};
 
 const AI_WORKER_URL='https://adk-media-ai.djandersonkiri8.workers.dev/';
 let lastFullDraft=null;
@@ -254,6 +317,6 @@ $('#useAsCaption').onclick=()=>transferAI('caption','Copy / texto para publicar'
 $('#useAsCTA').onclick=()=>transferAI('cta','Llamada a la acción');
 $('#copyAI').onclick=async()=>{const value=$('#aiOutput').value;if(!value.trim())return;try{await navigator.clipboard.writeText(value);$('#aiStatus').textContent='Resultado copiado.';}catch(e){$('#aiStatus').textContent='No se pudo copiar automáticamente; selecciona el texto.';}};
 
-render();
+// Las sesiones se validan contra el Worker; los datos locales permanecen como respaldo.
 </script>
 </body></html>
