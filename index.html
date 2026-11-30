@@ -22,6 +22,7 @@ main{padding:32px;max-width:1300px;width:100%;margin:auto}.top{display:flex;just
  <nav class="nav" aria-label="Navegación">
   <button class="active" data-page="home">◫ &nbsp; Resumen</button>
   <button data-page="clients">♙ &nbsp; Clientes</button>
+  <button data-page="prospects">◎ &nbsp; Prospección</button>
   <button data-page="content">▤ &nbsp; Contenido</button>
   <button data-page="ideas">✳ &nbsp; Banco de ideas</button>
   <button data-page="results">↗ &nbsp; Resultados</button>
@@ -112,23 +113,39 @@ main{padding:32px;max-width:1300px;width:100%;margin:auto}.top{display:flex;just
  </div><div class="actions"><button class="btn primary">Guardar medición</button></div></form></div>
  <div class="section-head"><h2>Historial</h2></div><div class="card table-wrap"><table class="table"><thead><tr><th>Cliente</th><th>Periodo</th><th>Alcance</th><th>Interacciones</th><th>Consultas</th><th></th></tr></thead><tbody id="resultsRows"></tbody></table></div>
 </section>
+
+<section class="section" id="prospects">
+ <div class="section-head"><h2>Seguimiento comercial</h2><button class="btn primary" id="newProspect">＋ Nuevo prospecto</button></div>
+ <div class="card" id="prospectFormCard" hidden><h3 style="margin-top:0">Registrar oportunidad</h3><form id="prospectForm"><div class="form">
+  <div class="field"><label>Negocio / prospecto *</label><input name="name" required placeholder="Ej. Barbería del barrio"></div>
+  <div class="field"><label>Contacto / usuario</label><input name="contact" placeholder="@usuario o nombre de contacto"></div>
+  <div class="field"><label>Canal de contacto</label><select name="channel"><option>Instagram</option><option>Facebook</option><option>WhatsApp</option><option>Presencial</option><option>Referido</option><option>Otro</option></select></div>
+  <div class="field"><label>Servicio de interés</label><select name="service"><option>Manejo de redes</option><option>Creación de contenido</option><option>Reels y video</option><option>Diseño gráfico</option><option>Paquete integral</option><option>Por definir</option></select></div>
+  <div class="field"><label>Etapa comercial</label><select name="stage"><option>Por contactar</option><option>Contactado</option><option>Respondió</option><option>Diagnóstico / reunión</option><option>Propuesta enviada</option><option>Cliente ganado</option><option>No interesado</option></select></div>
+  <div class="field"><label>Valor mensual potencial (COP)</label><input name="value" type="number" min="0" step="1000" placeholder="Ej. 500000"></div>
+  <div class="field"><label>Próximo seguimiento</label><input name="followUp" type="date"></div>
+  <div class="field full"><label>Notas del contacto / próximo paso</label><textarea name="notes" placeholder="Qué se habló, qué necesita y cuál será el siguiente paso..."></textarea></div>
+ </div><div class="actions"><button class="btn primary">Guardar prospecto</button><button type="button" class="btn" id="cancelProspect">Cancelar</button></div></form></div>
+ <div class="section-head"><h2>Pipeline de oportunidades</h2></div><div id="prospectsList" class="list"></div>
+</section>
+
 <footer>ADK Media Studio · Prototipo local v0.3 · No publica contenido ni sincroniza datos entre dispositivos.</footer>
 </main></div>
 <script>
 const $=s=>document.querySelector(s);
 const load=k=>JSON.parse(localStorage.getItem('adk_'+k)||'[]');
 const save=(k,v)=>{localStorage.setItem('adk_'+k,JSON.stringify(v));render()};
-let clients=load('clients'),posts=load('posts'),ideas=load('ideas'),results=load('results');
+let clients=load('clients'),posts=load('posts'),ideas=load('ideas'),results=load('results'),prospects=load('prospects');
 let editingPostId=null;
 let editingClientId=null;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clientName=id=>clients.find(c=>c.id===id)?.name||'Sin asignar';
-function go(page){document.querySelectorAll('.section').forEach(x=>x.classList.toggle('active',x.id===page));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===page));$('#pageTitle').textContent=({home:'Centro de operaciones',clients:'Clientes',content:'Contenido',ideas:'Banco de ideas',results:'Resultados'})[page];}
+function go(page){document.querySelectorAll('.section').forEach(x=>x.classList.toggle('active',x.id===page));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===page));$('#pageTitle').textContent=({home:'Centro de operaciones',clients:'Clientes',content:'Contenido',ideas:'Banco de ideas',results:'Resultados',prospects:'Prospección'})[page];}
 document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>go(b.dataset.page));
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
 $('#today').textContent=new Intl.DateTimeFormat('es-CO',{dateStyle:'full'}).format(new Date());
 function render(){
- clients=load('clients');posts=load('posts');ideas=load('ideas');results=load('results');
+ clients=load('clients');posts=load('posts');ideas=load('ideas');results=load('results');prospects=load('prospects');
  $('#statClients').textContent=clients.length;$('#statContent').textContent=posts.length;$('#statIdeas').textContent=ideas.length;$('#statResults').textContent=results.length;
  const opts='<option value="">Sin asignar</option>'+clients.map(c=>'<option value="'+c.id+'">'+esc(c.name)+'</option>').join('');
  $('#postClient').innerHTML=opts;$('#resultClient').innerHTML=opts;
@@ -144,6 +161,25 @@ function render(){
  $('#upcoming').innerHTML=upcoming.length?upcoming.map(p=>'<div class="item"><div><strong>'+esc(p.title)+'</strong><br><small>'+esc(clientName(p.client))+' · '+esc(p.date||'Sin fecha')+'</small></div><span class="pill">'+esc(p.status)+'</span></div>').join(''):'<div class="empty">Tu próximo contenido aparecerá aquí.</div>';
  $('#ideasList').innerHTML=ideas.length?[...ideas].reverse().map(i=>'<div class="item"><div><strong>'+esc(i.title)+'</strong><br><small>'+esc(i.niche||'General')+' · '+esc(i.format)+'</small></div><button class="btn" data-use="'+i.id+'">Planificar</button></div>').join(''):'<div class="empty">Guarda ideas para no depender de la inspiración del momento.</div>';
  document.querySelectorAll('[data-use]').forEach(b=>b.onclick=()=>{const i=ideas.find(x=>x.id===b.dataset.use);go('content');$('#postFormCard').hidden=false;$('#postForm [name=title]').value=i.title;$('#postForm [name=format]').value=i.format;});
+ $('#prospectsList').innerHTML=prospects.length?[...prospects].sort((a,b)=>(a.followUp||'9999').localeCompare(b.followUp||'9999')).map(p=>'<div class="item" style="align-items:flex-start"><div style="flex:1;min-width:0"><strong>'+esc(p.name)+'</strong><br><small>'+esc(p.contact||'Sin contacto')+' · '+esc(p.channel||'Sin canal')+' · '+esc(p.service||'Por definir')+'</small><br><small>Seguimiento: '+esc(p.followUp||'Sin fecha')+' · Potencial: [...results].reverse().map(r=>'<tr><td>'+esc(clientName(r.client))+'</td><td>'+esc(r.period)+'</td><td>'+Number(r.reach).toLocaleString('es-CO')+'</td><td>'+Number(r.engagement).toLocaleString('es-CO')+'</td><td>'+Number(r.leads).toLocaleString('es-CO')+'</td><td><button class="btn danger" data-del-result="'+r.id+'">Eliminar</button></td></tr>').join(''):'<tr><td colspan="6" class="muted">Todavía no hay mediciones.</td></tr>';
+ document.querySelectorAll('[data-del-result]').forEach(b=>b.onclick=()=>{if(confirm('¿Eliminar esta medición?'))save('results',results.filter(r=>r.id!==b.dataset.delResult))});
+}
+const id=()=>crypto.randomUUID?crypto.randomUUID():String(Date.now()+Math.random());
+$('#newClient').onclick=()=>{editingClientId=null;$('#clientForm').reset();$('#clientFormCard h3').textContent='Registrar negocio';$('#clientFormCard').hidden=false;};$('#cancelClient').onclick=()=>{editingClientId=null;$('#clientForm').reset();$('#clientFormCard h3').textContent='Registrar negocio';$('#clientFormCard').hidden=true;};
+$('#clientForm').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));if(editingClientId){save('clients',clients.map(cl=>cl.id===editingClientId?{...cl,...d}:cl));editingClientId=null;}else{save('clients',[...clients,{...d,id:id()}]);}e.target.reset();$('#clientFormCard h3').textContent='Registrar negocio';$('#clientFormCard').hidden=true;};
+$('#newPost').onclick=()=>{editingPostId=null;$('#postForm').reset();$('#postFormCard h3').textContent='Planificar publicación';$('#postFormCard').hidden=false;};$('#cancelPost').onclick=()=>{editingPostId=null;$('#postForm').reset();$('#postFormCard h3').textContent='Planificar publicación';$('#postFormCard').hidden=true;};
+$('#postForm').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));if(editingPostId){save('posts',posts.map(p=>p.id===editingPostId?{...p,...d}:p));editingPostId=null;}else{save('posts',[...posts,{...d,id:id()}]);}e.target.reset();$('#postFormCard h3').textContent='Planificar publicación';$('#postFormCard').hidden=true;};
+$('#ideaForm').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));save('ideas',[...ideas,{...d,id:id()}]);e.target.reset();};
+$('#resultForm').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));save('results',[...results,{...d,id:id()}]);e.target.reset();};
+
+$('#newProspect').onclick=()=>{$('#prospectForm').reset();$('#prospectFormCard').hidden=false;};
+$('#cancelProspect').onclick=()=>{$('#prospectForm').reset();$('#prospectFormCard').hidden=true;};
+$('#prospectForm').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));save('prospects',[...prospects,{...d,id:id()}]);e.target.reset();$('#prospectFormCard').hidden=true;};
+render();
+</script>
+</body></html>+Number(p.value||0).toLocaleString('es-CO')+' COP</small>'+(p.notes?'<br><small>'+esc(p.notes)+'</small>':'')+'</div><div style="display:grid;gap:7px;min-width:170px"><select data-prospect-stage="'+p.id+'" aria-label="Etapa comercial de '+esc(p.name)+'"><option'+(p.stage==='Por contactar'?' selected':'')+'>Por contactar</option><option'+(p.stage==='Contactado'?' selected':'')+'>Contactado</option><option'+(p.stage==='Respondió'?' selected':'')+'>Respondió</option><option'+(p.stage==='Diagnóstico / reunión'?' selected':'')+'>Diagnóstico / reunión</option><option'+(p.stage==='Propuesta enviada'?' selected':'')+'>Propuesta enviada</option><option'+(p.stage==='Cliente ganado'?' selected':'')+'>Cliente ganado</option><option'+(p.stage==='No interesado'?' selected':'')+'>No interesado</option></select><button class="btn danger" data-del-prospect="'+p.id+'">Eliminar</button></div></div>').join(''):'<div class="empty">Todavía no hay prospectos. Registra negocios a los que ADK pueda ofrecer una solución.</div>';
+ document.querySelectorAll('[data-prospect-stage]').forEach(x=>x.onchange=()=>save('prospects',prospects.map(p=>p.id===x.dataset.prospectStage?{...p,stage:x.value}:p)));
+ document.querySelectorAll('[data-del-prospect]').forEach(x=>x.onclick=()=>{if(confirm('¿Eliminar este prospecto?'))save('prospects',prospects.filter(p=>p.id!==x.dataset.delProspect))});
  $('#resultsRows').innerHTML=results.length?[...results].reverse().map(r=>'<tr><td>'+esc(clientName(r.client))+'</td><td>'+esc(r.period)+'</td><td>'+Number(r.reach).toLocaleString('es-CO')+'</td><td>'+Number(r.engagement).toLocaleString('es-CO')+'</td><td>'+Number(r.leads).toLocaleString('es-CO')+'</td><td><button class="btn danger" data-del-result="'+r.id+'">Eliminar</button></td></tr>').join(''):'<tr><td colspan="6" class="muted">Todavía no hay mediciones.</td></tr>';
  document.querySelectorAll('[data-del-result]').forEach(b=>b.onclick=()=>{if(confirm('¿Eliminar esta medición?'))save('results',results.filter(r=>r.id!==b.dataset.delResult))});
 }
