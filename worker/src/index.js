@@ -13,6 +13,11 @@ const RESOURCES = {
     fields: ["name","business_name","sector","contact_name","email","phone","website","instagram_handle","facebook_url","tiktok_handle","coverage","audience","services","differentiator","goal","tone","cta","notes","status"],
     required: ["name"]
   },
+  social_accounts: {
+    table: "social_accounts",
+    fields: ["client_id","platform","account_name","platform_account_id"],
+    required: ["client_id","platform"]
+  },
   prospects: {
     table: "prospects",
     fields: ["name","contact","channel","service","stage","follow_up_at","estimated_value","notes"],
