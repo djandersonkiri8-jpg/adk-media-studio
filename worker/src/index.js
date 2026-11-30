@@ -15,7 +15,7 @@ const RESOURCES = {
   },
   social_accounts: {
     table: "social_accounts",
-    fields: ["client_id","platform","account_name","platform_account_id"],
+    fields: ["client_id","platform","account_name","platform_account_id","client_business_id","meta_config_id"],
     required: ["client_id","platform"]
   },
   prospects: {
@@ -289,6 +289,122 @@ async function handleResource(request, env, user, resource) {
   return json({error:"Método no permitido."},405);
 }
 
+
+function bytesToBase64(bytes) {
+  let binary="";
+  for (const b of new Uint8Array(bytes)) binary+=String.fromCharCode(b);
+  return btoa(binary);
+}
+function decodeBase64(value) {
+  const raw=atob(String(value||"").replace(/-/g,"+").replace(/_/g,"/"));
+  return Uint8Array.from(raw,ch=>ch.charCodeAt(0));
+}
+async function encryptSocialToken(token,env) {
+  if (!env.SOCIAL_TOKEN_ENCRYPTION_KEY) throw new Error("Falta SOCIAL_TOKEN_ENCRYPTION_KEY.");
+  const raw=decodeBase64(env.SOCIAL_TOKEN_ENCRYPTION_KEY);
+  if (raw.length!==32) throw new Error("SOCIAL_TOKEN_ENCRYPTION_KEY debe ser una clave Base64 de 32 bytes.");
+  const key=await crypto.subtle.importKey("raw",raw,{name:"AES-GCM"},false,["encrypt"]);
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const encrypted=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,new TextEncoder().encode(token));
+  return {ciphertext:bytesToBase64(encrypted),iv:bytesToBase64(iv)};
+}
+function metaRedirectUri(request,env) {
+  return String(env.META_REDIRECT_URI||new URL("/api/meta/callback",request.url).toString());
+}
+function metaResultRedirect(env,status) {
+  const base=String(env.APP_ORIGIN||"").replace(/\/$/,"");
+  return base ? base+"/?meta_connection="+encodeURIComponent(status) : "/";
+}
+async function handleMetaCallback(request,env) {
+  const url=new URL(request.url);
+  const state=url.searchParams.get("state")||"";
+  const code=url.searchParams.get("code")||"";
+  const providerError=url.searchParams.get("error_description")||url.searchParams.get("error")||"";
+  if (!state) return Response.redirect(metaResultRedirect(env,"invalid_state"),302);
+  const stateHash=await digest(state);
+  const row=await env.ADK_DB.prepare("SELECT state_hash,client_id,created_by,expires_at,consumed_at FROM meta_oauth_states WHERE state_hash=?").bind(stateHash).first();
+  if (!row || row.consumed_at || row.expires_at<=new Date().toISOString()) return Response.redirect(metaResultRedirect(env,"expired_state"),302);
+  await env.ADK_DB.prepare("UPDATE meta_oauth_states SET consumed_at=? WHERE state_hash=? AND consumed_at IS NULL").bind(new Date().toISOString(),stateHash).run();
+  if (providerError || !code) return Response.redirect(metaResultRedirect(env,"authorization_denied"),302);
+  if (!env.META_APP_ID || !env.META_APP_SECRET) return Response.redirect(metaResultRedirect(env,"meta_not_configured"),302);
+  try {
+    const graphVersion=String(env.META_GRAPH_VERSION||"v27.0");
+    const tokenUrl=new URL("https://graph.facebook.com/"+graphVersion+"/oauth/access_token");
+    tokenUrl.searchParams.set("client_id",env.META_APP_ID);
+    tokenUrl.searchParams.set("client_secret",env.META_APP_SECRET);
+    tokenUrl.searchParams.set("redirect_uri",metaRedirectUri(request,env));
+    tokenUrl.searchParams.set("code",code);
+    const tokenResponse=await fetch(tokenUrl.toString(),{method:"GET"});
+    const tokenData=await tokenResponse.json();
+    if (!tokenResponse.ok || !tokenData.access_token) {
+      console.error("Meta code exchange failed",{status:tokenResponse.status,meta_error:tokenData.error?.code||null});
+      return Response.redirect(metaResultRedirect(env,"token_exchange_failed"),302);
+    }
+    const meUrl=new URL("https://graph.facebook.com/"+graphVersion+"/me");
+    meUrl.searchParams.set("fields","id");
+    meUrl.searchParams.set("access_token",tokenData.access_token);
+    const meResponse=await fetch(meUrl.toString());
+    const me=await meResponse.json();
+    if (!meResponse.ok || !me.id) {
+      console.error("Meta identity verification failed",{status:meResponse.status});
+      return Response.redirect(metaResultRedirect(env,"identity_verification_failed"),302);
+    }
+    const accountsUrl=new URL("https://graph.facebook.com/"+graphVersion+"/"+encodeURIComponent(me.id)+"/assigned_instagram_accounts");
+    accountsUrl.searchParams.set("fields","id,username,name");
+    accountsUrl.searchParams.set("access_token",tokenData.access_token);
+    const accountsResponse=await fetch(accountsUrl.toString());
+    const accountsData=await accountsResponse.json();
+    if (!accountsResponse.ok || !Array.isArray(accountsData.data) || accountsData.data.length===0) {
+      console.error("Meta Instagram asset lookup failed",{status:accountsResponse.status,meta_error:accountsData.error?.code||null});
+      return Response.redirect(metaResultRedirect(env,"no_instagram_assets"),302);
+    }
+    const encrypted=await encryptSocialToken(tokenData.access_token,env);
+    const now=new Date().toISOString();
+    for (const account of accountsData.data) {
+      const accountId=String(account.id||"");
+      if (!accountId) continue;
+      const existing=await env.ADK_DB.prepare("SELECT id FROM social_accounts WHERE client_id=? AND platform='instagram' AND platform_account_id=?").bind(row.client_id,accountId).first();
+      const socialId=existing?.id||crypto.randomUUID();
+      if (existing) {
+        await env.ADK_DB.prepare("UPDATE social_accounts SET account_name=?,connection_status='connected',scopes=?,token_expires_at=NULL,last_synced_at=?,updated_at=? WHERE id=?")
+          .bind(account.username||account.name||null,"unified_login",now,now,socialId).run();
+      } else {
+        await env.ADK_DB.prepare("INSERT INTO social_accounts (id,client_id,platform,account_name,platform_account_id,connection_status,scopes,token_expires_at,last_synced_at,created_at,updated_at) VALUES (?,?,'instagram',?,?,'connected','unified_login',NULL,?,?,?)")
+          .bind(socialId,row.client_id,account.username||account.name||null,accountId,now,now,now).run();
+      }
+      await env.ADK_DB.prepare("INSERT INTO social_account_credentials (social_account_id,token_ciphertext,token_iv,encryption_version,created_at,updated_at) VALUES (?,?,?,1,?,?) ON CONFLICT(social_account_id) DO UPDATE SET token_ciphertext=excluded.token_ciphertext,token_iv=excluded.token_iv,encryption_version=1,updated_at=excluded.updated_at")
+        .bind(socialId,encrypted.ciphertext,encrypted.iv,now,now).run();
+    }
+    await audit(env,row.created_by,"social_account",row.client_id,"meta_unified_login_connected",{accounts:accountsData.data.length});
+    return Response.redirect(metaResultRedirect(env,"connected"),302);
+  } catch(error) {
+    console.error("Meta callback processing failed",{name:error?.name||"Error",message:error?.message||"Unknown error"});
+    return Response.redirect(metaResultRedirect(env,"connection_error"),302);
+  }
+}
+async function handleMetaConnect(request,env,user) {
+  if (request.method!=="POST") return json({error:"Método no permitido."},405);
+  if (!env.META_APP_ID || !env.META_LOGIN_CONFIG_ID) return json({error:"Faltan META_APP_ID o META_LOGIN_CONFIG_ID en la configuración del Worker."},503);
+  const body=await readJson(request);
+  const clientId=String(body.client_id||"");
+  if (!clientId) return json({error:"client_id es obligatorio."},400);
+  const client=await env.ADK_DB.prepare("SELECT id FROM clients WHERE id=?").bind(clientId).first();
+  if (!client) return json({error:"Cliente no encontrado."},404);
+  const state=randomToken();
+  const now=new Date();
+  const expires=new Date(now.getTime()+10*60*1000).toISOString();
+  await env.ADK_DB.prepare("INSERT INTO meta_oauth_states(state_hash,client_id,created_by,created_at,expires_at) VALUES (?,?,?,?,?)")
+    .bind(await digest(state),clientId,user.id,now.toISOString(),expires).run();
+  const redirectUri=metaRedirectUri(request,env);
+  const authUrl=new URL("https://www.facebook.com/"+String(env.META_GRAPH_VERSION||"v27.0")+"/dialog/oauth");
+  authUrl.searchParams.set("client_id",env.META_APP_ID);
+  authUrl.searchParams.set("config_id",env.META_LOGIN_CONFIG_ID);
+  authUrl.searchParams.set("redirect_uri",redirectUri);
+  authUrl.searchParams.set("response_type","code");
+  authUrl.searchParams.set("state",state);
+  return json({authorization_url:authUrl.toString(),redirect_uri:redirectUri,expires_at:expires});
+}
+
 async function handleAi(request, env, user) {
   if (request.method!=="POST") return json({error:"Método no permitido."},405);
   if (!env.GEMINI_API_KEY) return json({error:"Falta configurar GEMINI_API_KEY como secreto del Worker."},503);
@@ -380,6 +496,7 @@ export default {
     const headers={...cors,"X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","X-Frame-Options":"DENY"};
     try {
       if (path==="/" && request.method==="GET") return json({service:"ADK Media Studio API",status:"online",version:"1.0.0",authentication:"required",social_publishing:"not_enabled"},200,headers);
+      if (path==="/api/meta/callback" && request.method==="GET") return handleMetaCallback(request,env);
       if (!path.startsWith("/api/")) return json({error:"Ruta no encontrada."},404,headers);
       if (!env.ADK_DB) return json({error:"Base de datos ADK_DB no configurada."},503,headers);
       const authResponse=await handleAuth(path,request,env);
@@ -395,6 +512,7 @@ export default {
       const user=await currentUser(request,env);
       if (!user) return json({error:"Sesión no válida o vencida."},401,headers);
       if (path==="/api/auth/me" && request.method==="GET") return json({user:{id:user.id,email:user.email,display_name:user.display_name,role:user.role}},200,headers);
+      if (path==="/api/meta/connect") { const response=await handleMetaConnect(request,env,user); return new Response(response.body,{status:response.status,headers:{...Object.fromEntries(response.headers),...headers}}); }
       if (path==="/api/dashboard" && request.method==="GET") {
         const response=await handleDashboard(env);
         return new Response(response.body,{status:response.status,headers:{...Object.fromEntries(response.headers),...headers}});
