@@ -1,6 +1,6 @@
 # ADK Media Studio API
 
-Este directorio alojará el Worker API independiente de la interfaz y del Worker de IA existente.
+Este directorio contiene el Worker API independiente de la interfaz y del Worker de IA existente. La primera versión implementa autenticación de administrador, sesiones y CRUD protegido para clientes, prospectos, servicios, contenido, ideas, resultados y tareas.
 
 ## Recursos Cloudflare previstos
 - D1: `ADK_DB`, aplicar `../database/schema.sql`.
