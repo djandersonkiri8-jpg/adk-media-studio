@@ -104,6 +104,7 @@ const $=s=>document.querySelector(s);
 const load=k=>JSON.parse(localStorage.getItem('adk_'+k)||'[]');
 const save=(k,v)=>{localStorage.setItem('adk_'+k,JSON.stringify(v));render()};
 let clients=load('clients'),posts=load('posts'),ideas=load('ideas'),results=load('results');
+let editingPostId=null;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clientName=id=>clients.find(c=>c.id===id)?.name||'Sin asignar';
 function go(page){document.querySelectorAll('.section').forEach(x=>x.classList.toggle('active',x.id===page));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===page));$('#pageTitle').textContent=({home:'Centro de operaciones',clients:'Clientes',content:'Contenido',ideas:'Banco de ideas',results:'Resultados'})[page];}
@@ -117,7 +118,9 @@ function render(){
  $('#postClient').innerHTML=opts;$('#resultClient').innerHTML=opts;
  $('#clientsList').innerHTML=clients.length?clients.map(c=>'<div class="item"><div><strong>'+esc(c.name)+'</strong><br><small>'+esc(c.sector||'Sin sector')+' · '+esc(c.social||'Sin red registrada')+'</small></div><span class="pill">'+esc(c.status)+'</span></div>').join(''):'<div class="empty">Todavía no hay clientes. Registra el primero para organizar tu cartera.</div>';
  const sorted=[...posts].sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999'));
- $('#contentList').innerHTML=sorted.length?sorted.map(p=>'<div class="item"><div><strong>'+esc(p.title)+'</strong><br><small>'+esc(clientName(p.client))+' · '+esc(p.format)+' · '+esc(p.date||'Sin fecha')+'</small></div><span class="pill">'+esc(p.status)+'</span></div>').join(''):'<div class="empty">Aún no has planificado contenido.</div>';
+ $('#contentList').innerHTML=sorted.length?sorted.map(p=>'<div class="item" style="align-items:flex-start"><div style="min-width:0;flex:1"><strong>'+esc(p.title)+'</strong><br><small>'+esc(clientName(p.client))+' · '+esc(p.format)+' · '+esc(p.date||'Sin fecha')+'</small>'+(p.notes?'<br><small>'+esc(p.notes)+'</small>':'')+'</div><div style="display:grid;gap:7px;min-width:145px"><select data-status="'+p.id+'" aria-label="Cambiar estado de '+esc(p.title)+'"><option'+(p.status==='Idea'?' selected':'')+'>Idea</option><option'+(p.status==='En producción'?' selected':'')+'>En producción</option><option'+(p.status==='Listo'?' selected':'')+'>Listo</option><option'+(p.status==='Publicado'?' selected':'')+'>Publicado</option></select><button class="btn" data-edit-post="'+p.id+'">Editar pieza</button></div></div>').join(''):'<div class="empty">Aún no has planificado contenido.</div>';
+ document.querySelectorAll('[data-status]').forEach(s=>s.onchange=()=>{const updated=posts.map(p=>p.id===s.dataset.status?{...p,status:s.value}:p);save('posts',updated)});
+ document.querySelectorAll('[data-edit-post]').forEach(b=>b.onclick=()=>{const p=posts.find(x=>x.id===b.dataset.editPost);if(!p)return;editingPostId=p.id;go('content');$('#postFormCard').hidden=false;$('#postFormCard h3').textContent='Editar pieza de contenido';for(const k of ['title','client','format','date','status','notes'])$('#postForm [name='+k+']').value=p[k]||'';$('#postFormCard').scrollIntoView({behavior:'smooth',block:'start'});});
  const upcoming=sorted.filter(p=>p.status!=='Publicado').slice(0,4);
  $('#upcoming').innerHTML=upcoming.length?upcoming.map(p=>'<div class="item"><div><strong>'+esc(p.title)+'</strong><br><small>'+esc(clientName(p.client))+' · '+esc(p.date||'Sin fecha')+'</small></div><span class="pill">'+esc(p.status)+'</span></div>').join(''):'<div class="empty">Tu próximo contenido aparecerá aquí.</div>';
  $('#ideasList').innerHTML=ideas.length?[...ideas].reverse().map(i=>'<div class="item"><div><strong>'+esc(i.title)+'</strong><br><small>'+esc(i.niche||'General')+' · '+esc(i.format)+'</small></div><button class="btn" data-use="'+i.id+'">Planificar</button></div>').join(''):'<div class="empty">Guarda ideas para no depender de la inspiración del momento.</div>';
@@ -128,8 +131,8 @@ function render(){
 const id=()=>crypto.randomUUID?crypto.randomUUID():String(Date.now()+Math.random());
 $('#newClient').onclick=()=>$('#clientFormCard').hidden=false;$('#cancelClient').onclick=()=>$('#clientFormCard').hidden=true;
 $('#clientForm').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));save('clients',[...clients,{...d,id:id()}]);e.target.reset();$('#clientFormCard').hidden=true;};
-$('#newPost').onclick=()=>$('#postFormCard').hidden=false;$('#cancelPost').onclick=()=>$('#postFormCard').hidden=true;
-$('#postForm').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));save('posts',[...posts,{...d,id:id()}]);e.target.reset();$('#postFormCard').hidden=true;};
+$('#newPost').onclick=()=>{editingPostId=null;$('#postForm').reset();$('#postFormCard h3').textContent='Planificar publicación';$('#postFormCard').hidden=false;};$('#cancelPost').onclick=()=>{editingPostId=null;$('#postForm').reset();$('#postFormCard h3').textContent='Planificar publicación';$('#postFormCard').hidden=true;};
+$('#postForm').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));if(editingPostId){save('posts',posts.map(p=>p.id===editingPostId?{...p,...d}:p));editingPostId=null;}else{save('posts',[...posts,{...d,id:id()}]);}e.target.reset();$('#postFormCard h3').textContent='Planificar publicación';$('#postFormCard').hidden=true;};
 $('#ideaForm').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));save('ideas',[...ideas,{...d,id:id()}]);e.target.reset();};
 $('#resultForm').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));save('results',[...results,{...d,id:id()}]);e.target.reset();};
 render();
