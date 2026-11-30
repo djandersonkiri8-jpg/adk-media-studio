@@ -64,3 +64,26 @@ El prototipo actual usa localStorage con claves que comienzan por `adk_`. La mig
 - La aplicación actual es un prototipo de una sola página y persiste datos en localStorage.
 - Existe un Worker de Gemini separado y el usuario ya probó una generación de guion.
 - La publicación social, sincronización en nube, autenticación central y almacenamiento D1/R2 aún no están implementados.
+
+
+## Estado de construcción (30 nov 2026)
+### Implementado en la rama `architecture/adk-studio-v1`
+- Esquema D1 inicial para usuarios, sesiones, clientes, prospectos, servicios, cuentas sociales, contenido, recursos, aprobaciones, ideas, campañas, analítica, leads, facturas, pagos, gastos, tareas, IA, notificaciones y auditoría.
+- Worker API con bootstrap de administrador de un solo uso, contraseñas PBKDF2, sesiones con token hash, expiración, rate limit de login, CORS por origen y rutas CRUD autenticadas.
+- Endpoint de generación Gemini desde backend, asociado al perfil del cliente y guardado en historial.
+- Flujo de aprobación humana con historial. Aprobar contenido no publica automáticamente.
+- Resumen operativo y endpoints de gestión para clientes, prospectos, servicios, contenido, ideas, resultados, tareas, campañas, oportunidades y finanzas.
+- Nueva interfaz `studio/index.html` con acceso de administrador y pantallas de operación.
+- Guía de creación de D1 y R2.
+- CI de GitHub Actions para validar sintaxis del Worker y del JavaScript del frontend.
+
+### Pendiente antes de tener una instancia operativa
+- Crear D1 `adk-media-studio` y R2 `adk-media-studio-assets` en la cuenta Cloudflare del propietario.
+- Configurar ID de D1, secretos y desplegar el Worker.
+- Aplicar el esquema SQL y crear la primera cuenta administradora.
+- Completar migración del prototipo localStorage y conectar la interfaz a la API.
+- Completar almacenamiento R2 y gestión de archivos.
+- Completar OAuth, cifrado de tokens y adaptadores oficiales Meta/TikTok.
+- Completar publicación programada, sincronización de métricas, informes y automatizaciones.
+
+La rama de arquitectura no reemplaza aún el sitio publicado. La versión actual se conserva hasta que la nueva instancia esté configurada y se valide la migración.
