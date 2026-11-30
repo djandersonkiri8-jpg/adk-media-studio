@@ -1,0 +1,23 @@
+name: ADK API validation
+
+on:
+  push:
+    branches:
+      - "architecture/**"
+  pull_request:
+
+jobs:
+  worker-syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check Worker JavaScript syntax
+        run: node --check worker/src/index.js
+      - name: Check required project files
+        run: |
+          test -s worker/wrangler.toml
+          test -s worker/src/index.js
+          test -s database/schema.sql
