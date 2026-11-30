@@ -10,7 +10,7 @@ APP_ORIGIN = "https://djandersonkiri8-jpg.github.io"
 [[d1_databases]]
 binding = "ADK_DB"
 database_name = "adk-media-studio"
-database_id = "REPLACE_WITH_CLOUDFLARE_D1_DATABASE_ID"
+database_id = "23696370-a7ae-4b38-902f-7abd1a6efb2c"
 
 [[r2_buckets]]
 binding = "ADK_MEDIA"
