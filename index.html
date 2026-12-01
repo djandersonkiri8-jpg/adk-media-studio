@@ -96,6 +96,15 @@ main{padding:32px;max-width:1300px;width:100%;margin:auto}.top{display:flex;just
 
 <section class="section" id="accounts">
  <div class="section-head"><h2>Cuentas sociales por cliente</h2><button class="btn primary" id="newAccount">＋ Registrar cuenta</button></div>
+ <div class="card" style="margin-bottom:14px">
+  <h3 style="margin-top:0">Conectar Instagram mediante Meta</h3>
+  <p class="muted" style="font-size:13px">Autoriza el acceso oficial a una cuenta de Instagram profesional vinculada a los activos empresariales que administras en Meta. No introduzcas contraseñas ni tokens aquí.</p>
+  <div class="form">
+   <div class="field"><label for="metaClient">Cliente ADK *</label><select id="metaClient" required><option value="">Selecciona un cliente</option></select></div>
+   <div class="field" style="align-self:end"><button class="btn primary" type="button" id="metaConnectButton">Conectar con Meta</button></div>
+  </div>
+  <p class="muted" id="metaConnectMessage" style="font-size:12px;margin-bottom:0" aria-live="polite">La autorización abrirá la ventana oficial de Meta.</p>
+ </div>
  <div class="card" id="accountFormCard" hidden><h3 style="margin-top:0">Registrar cuenta social</h3><form id="accountForm"><div class="form">
   <div class="field"><label>Cliente *</label><select name="client_id" id="accountClient" required><option value="">Selecciona un cliente</option></select></div>
   <div class="field"><label>Plataforma *</label><select name="platform" required><option value="instagram">Instagram</option><option value="facebook">Facebook</option><option value="tiktok">TikTok</option></select></div>
@@ -221,7 +230,7 @@ $('#loginForm').onsubmit=async e=>{
  try{
   const result=await apiCall('/api/auth/login',{method:'POST',body:JSON.stringify({email:$('#loginEmail').value.trim(),password:$('#loginPassword').value})});
   apiToken=result.session.token;sessionStorage.setItem(SESSION_KEY,apiToken);
-  await syncInitialData();await refreshSocialAccounts();$('#authGate').style.display='none';$('#appRoot').style.display='grid';render();
+  await syncInitialData();await refreshSocialAccounts();$('#authGate').style.display='none';$('#appRoot').style.display='grid';render();showMetaConnectionResult();
   $('#loginPassword').value='';
  }catch(error){apiToken='';sessionStorage.removeItem(SESSION_KEY);msg.textContent=error.message;}
  finally{button.disabled=false;}
@@ -234,11 +243,12 @@ let editingClientId=null;
 let socialAccounts=[];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clientName=id=>clients.find(c=>c.id===id)?.name||'Sin asignar';
+function showMetaConnectionResult(){const params=new URLSearchParams(window.location.search);const status=params.get('meta_connection');if(!status)return;const messages={connected:'Instagram se conectó correctamente mediante Meta.',invalid_state:'La autorización no es válida. Inicia la conexión nuevamente.',expired_state:'La autorización venció. Inicia la conexión nuevamente.',authorization_denied:'La autorización fue cancelada o denegada en Meta.',meta_not_configured:'La configuración de Meta está incompleta en el servidor.',token_exchange_failed:'Meta no pudo validar el código de autorización.',identity_verification_failed:'Meta no pudo verificar la identidad autorizada.',no_instagram_assets:'Meta no encontró cuentas de Instagram profesionales asignadas a este acceso.',connection_error:'Meta devolvió una respuesta, pero ADK no pudo completar el almacenamiento seguro.'};const message=messages[status]||'Resultado de conexión Meta: '+status;$('#metaConnectMessage').textContent=message;if(status==='connected'){go('accounts');}params.delete('meta_connection');const query=params.toString();history.replaceState({},'',window.location.pathname+(query?'?'+query:'')+window.location.hash);}
 function go(page){document.querySelectorAll('.section').forEach(x=>x.classList.toggle('active',x.id===page));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===page));$('#pageTitle').textContent=({home:'Centro de operaciones',clients:'Clientes',accounts:'Cuentas conectadas',content:'Contenido',ideas:'Banco de ideas',results:'Resultados',prospects:'Prospección'})[page];}
 document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>go(b.dataset.page));
 async function requireSession(){
  if(!apiToken)return;
- try{await apiCall('/api/auth/me');await syncInitialData();await refreshSocialAccounts();$('#authGate').style.display='none';$('#appRoot').style.display='grid';render();}
+ try{await apiCall('/api/auth/me');await syncInitialData();await refreshSocialAccounts();$('#authGate').style.display='none';$('#appRoot').style.display='grid';render();showMetaConnectionResult();}
  catch(error){apiToken='';sessionStorage.removeItem(SESSION_KEY);$('#authGate').style.display='block';$('#appRoot').style.display='none';}
 }
 requireSession();
@@ -254,6 +264,7 @@ function render(){
  $('#statClients').textContent=clients.length;renderSocialAccounts();$('#statContent').textContent=posts.length;$('#statIdeas').textContent=ideas.length;$('#statResults').textContent=results.length;
  const opts='<option value="">Sin asignar</option>'+clients.map(c=>'<option value="'+c.id+'">'+esc(c.name)+'</option>').join('');
  $('#accountClient').innerHTML='<option value="">Selecciona un cliente</option>'+clients.map(c=>'<option value="'+c.id+'">'+esc(c.name)+'</option>').join('');
+ $('#metaClient').innerHTML='<option value="">Selecciona un cliente</option>'+clients.map(c=>'<option value="'+c.id+'">'+esc(c.name)+'</option>').join('');
  $('#postClient').innerHTML=opts;$('#resultClient').innerHTML=opts;
  $('#clientsList').innerHTML=clients.length?clients.map(c=>'<div class="item" style="align-items:flex-start"><div style="flex:1;min-width:0"><strong>'+esc(c.name)+'</strong><br><small>'+esc(c.sector||'Sin sector')+' · '+esc(c.social||'Sin red registrada')+' · '+esc(c.coverage||'Zona sin definir')+'</small><details style="margin-top:8px"><summary style="cursor:pointer;color:var(--accent);font-size:12px">Ver perfil estratégico</summary><div class="muted" style="font-size:13px;margin-top:8px">'+(c.services?'<p><b>Servicios:</b><br>'+esc(c.services)+'</p>':'')+(c.audience?'<p><b>Público:</b><br>'+esc(c.audience)+'</p>':'')+(c.differentiator?'<p><b>Diferenciador:</b><br>'+esc(c.differentiator)+'</p>':'')+(c.goal?'<p><b>Objetivo:</b> '+esc(c.goal)+'</p>':'')+(c.tone?'<p><b>Tono:</b> '+esc(c.tone)+'</p>':'')+(c.cta?'<p><b>CTA:</b> '+esc(c.cta)+'</p>':'')+(c.notes?'<p><b>Notas:</b><br>'+esc(c.notes)+'</p>':'')+'</div></details></div><div style="display:grid;gap:8px;justify-items:end"><span class="pill">'+esc(c.status)+'</span><button class="btn" data-edit-client="'+c.id+'">Editar perfil</button></div></div>').join(''):'<div class="empty">Todavía no hay clientes. Registra el primero para organizar tu cartera.</div>';
  document.querySelectorAll('[data-edit-client]').forEach(b=>b.onclick=()=>{const cl=clients.find(x=>x.id===b.dataset.editClient);if(!cl)return;editingClientId=cl.id;go('clients');$('#clientFormCard').hidden=false;$('#clientFormCard h3').textContent='Editar perfil del cliente';for(const k of ['name','sector','social','status','services','audience','coverage','differentiator','goal','tone','cta','notes'])$('#clientForm [name='+k+']').value=cl[k]||'';$('#clientFormCard').scrollIntoView({behavior:'smooth',block:'start'});});
@@ -277,6 +288,7 @@ function render(){
 const id=()=>crypto.randomUUID?crypto.randomUUID():String(Date.now()+Math.random());
 $('#newClient').onclick=()=>{editingClientId=null;$('#clientForm').reset();$('#clientFormCard h3').textContent='Registrar negocio';$('#clientFormCard').hidden=false;};$('#cancelClient').onclick=()=>{editingClientId=null;$('#clientForm').reset();$('#clientFormCard h3').textContent='Registrar negocio';$('#clientFormCard').hidden=true;};
 $('#clientForm').onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));const record=editingClientId?{...clients.find(cl=>cl.id===editingClientId),...d}:{...d,id:id()};const button=e.submitter;button.disabled=true;try{if(editingClientId)await remoteSave('clients',editingClientId,clientToApi(record));else await apiCall('/api/clients',{method:'POST',body:JSON.stringify(clientToApi(record))});const fresh=await apiCall('/api/clients');save('clients',(fresh.items||[]).map(clientFromApi));editingClientId=null;e.target.reset();$('#clientFormCard h3').textContent='Registrar negocio';$('#clientFormCard').hidden=true;}catch(error){alert('No se pudo guardar el cliente: '+error.message);}finally{button.disabled=false;}};
+$('#metaConnectButton').onclick=async()=>{const clientId=$('#metaClient').value;const button=$('#metaConnectButton');const message=$('#metaConnectMessage');if(!clientId){message.textContent='Selecciona primero el cliente ADK.';return;}button.disabled=true;message.textContent='Preparando autorización segura con Meta…';try{const result=await apiCall('/api/meta/connect',{method:'POST',body:JSON.stringify({client_id:clientId})});if(!result.authorization_url)throw new Error('Meta no devolvió la dirección de autorización.');window.location.assign(result.authorization_url);}catch(error){message.textContent='No se pudo iniciar la conexión: '+error.message;button.disabled=false;}};
 $('#newAccount').onclick=()=>{if(!clients.length){alert('Registra primero un cliente.');return;}$('#accountForm').reset();$('#accountFormCard').hidden=false;};
 $('#cancelAccount').onclick=()=>{$('#accountForm').reset();$('#accountFormCard').hidden=true;};
 $('#accountForm').onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));const button=e.submitter;button.disabled=true;try{await apiCall('/api/social_accounts',{method:'POST',body:JSON.stringify({id:id(),client_id:d.client_id,platform:d.platform,account_name:d.account_name||null})});await refreshSocialAccounts();e.target.reset();$('#accountFormCard').hidden=true;}catch(error){alert('No se pudo registrar la cuenta: '+error.message);}finally{button.disabled=false;}};
