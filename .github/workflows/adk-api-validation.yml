@@ -1,0 +1,27 @@
+name: ADK API validation
+
+on:
+  push:
+    branches:
+      - "architecture/**"
+  pull_request:
+
+jobs:
+  worker-syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check Worker JavaScript syntax
+        run: node --check worker/src/index.js
+      - name: Check Studio frontend JavaScript syntax
+        run: |
+          node -e 'const fs=require("fs");const html=fs.readFileSync("studio/index.html","utf8");const start=html.indexOf("<script>")+8;const end=html.indexOf("</script>",start);if(start<8||end<0)throw new Error("No inline application script found");fs.writeFileSync("/tmp/studio.js",html.slice(start,end));'
+          node --check /tmp/studio.js
+      - name: Check required project files
+        run: |
+          test -s worker/wrangler.toml
+          test -s worker/src/index.js
+          test -s database/schema.sql
